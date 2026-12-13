@@ -7572,7 +7572,7 @@ records the default and the override. Both services were stopped after the check
 This closes 59.4. Remaining in Round 59: 59.2's real Langfuse instance (needs endpoint and credentials)
 and the optional 59.5.
 
-### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria### Evaluation and release criteria
+### Evaluation and release criteria
 
 All thresholds below are **candidate engineering gates, not measured results or clinical safety guarantees**. Confirm them before enabling 59.5.
 
@@ -7615,3 +7615,78 @@ Use Mock LLM for deterministic PR tests. Real-model eval is separately triggered
 Estimated focused implementation total: **176–276 hours**. With Python refresh and rework reserve, budget **210–330 hours**. These estimates exclude real clinical rollout, compliance certification, external clinical review and optional optimization.
 
 **Remaining P2:** reranker only after retrieval evaluation; calibrated confidence only with adequate labeled data; real provider availability policy; model-requested write tools; multi-instance notification/audit; additional providers; Azure deployment. None blocks the draft/review/read-only-tool portfolio milestone.
+
+
+---
+
+## Post-Round 59 Evolution Plan — Rounds 60–65 (Planned, 2026-12-13)
+
+**Goal:** close the remaining operational, frontend, database-migration, CI, and multi-instance gaps left open after Round 59.4 while keeping steady, verifiable, test-first engineering progress.
+
+**Architectural guardrails (non-negotiable):**
+- Preserve the single Spring Boot business monolith + single Python `medical-agent/` sidecar boundary; do not introduce microservices, message queues (unless explicitly approved), MyBatis, MapStruct, or speculative dependencies (see `AGENTS.md`).
+- Keep `LayeringGuardTest` green with no allowlists, and keep staff approval as the sole publication path for AI drafts.
+- Execute every slice test-first: write the named failing test first, record the red state, implement narrowly, run full verification gates (`mvn clean verify`, `npm run check && npm test && npm run build`, `pytest` / `ruff` / `mypy` / `evals/run.py`), and sync `docs/API-LAYOUT.md` / `docs/DEMO.md` alongside the code.
+
+**Recommended execution order:** Tier 1 (`Round 60 → Round 61 → Round 62`) → Tier 2 (`Round 63 → Round 64`) → Tier 3 (`Round 65`).
+
+### Tier 1 — High-ROI Product & Engineering Completeness
+
+#### Round 60 — Staff AI Review Queue UI & Review Trail API (Pending)
+
+Closes the biggest visible gap in `docs/DEMO.md`: moving staff review actions from `curl`-only endpoints into `medical-web/` and exposing the review audit trail over REST.
+
+| Slice | Status | Scope | Verification Gate |
+|---|---|---|---|
+| 60.1 Review trail read API | Pending | Add read-only `GET /api/v1/agent/reviews/{runId}/events` returning DTOs from `agent_review_event` (`@PreAuthorize` ADMIN/DOCTOR, `Result<List<...>>`) | Backend integration test covering happy path, empty/unknown run 404, and PATIENT 403 |
+| 60.2 Frontend review API & state helpers | Pending | Add `medical-web/src/api/agentReview.ts` (built on `request.ts`), TypeScript contracts, and pure queue/selection/conflict state helpers | Vitest unit tests + `npm run check` clean |
+| 60.3 Staff `/agent-reviews` portal view | Pending | Add `/agent-reviews` route in `StaffLayout`: risk/intent badges, `human-only` no-draft states, policy citations, stale-response guard, `claim` / `approve` (with editable `finalText`) / `reject` modal, and 409 stale-draft error handling | `npm run check && npm test && npm run build` + live probe of claim/approve/reject/409 |
+| 60.4 Demo & API doc sync | Pending | Update `docs/DEMO.md` (replace `curl`-only review steps with UI walkthrough while keeping API calls) and `docs/API-LAYOUT.md` | Doc review against implemented endpoints and routes |
+
+#### Round 61 — Flyway Migrations & Full-Stack MySQL 8 Verification (Pending)
+
+Replaces hand-maintained `schema.sql` + `DevSchemaGuard` handoff for production/MySQL deployments with a single versioned migration owner and verifies the full stack against real MySQL 8.
+
+| Slice | Status | Scope | Verification Gate |
+|---|---|---|---|
+| 61.1 Flyway single schema owner | Pending | Introduce Flyway (`V1__baseline.sql` + incremental migrations) for `medical-server/` without leaving `spring.sql.init` and Flyway as competing schema owners; keep H2 in-memory tests fast and green | Fresh boot + upgrade from prior baseline + `mvn clean verify` |
+| 61.2 Full-stack Compose topology | Pending | Extend `compose.yaml` with `mysql:8`, `redis:7`, `medical-server`, `medical-agent`, and `postgres:16` with explicit healthchecks and directional service tokens | `docker compose config` + clean stack startup & `/health/ready` |
+| 61.3 Real MySQL 8 integration verification | Pending | Verify Flyway migrations, `AgentReviewService` `SELECT ... FOR UPDATE` concurrency, `AgentRunScheduler` lease reclaim, and audit hash-chain archival against real MySQL 8 | Recorded test/probe results against MySQL 8 in `docs/ROADMAP.md` |
+
+#### Round 62 — Four-Track GitHub Actions CI (Pending)
+
+Restores automated CI verification across all four repository verification tracks (replacing the removed 2026-10-22 workflow).
+
+| Slice | Status | Scope | Verification Gate |
+|---|---|---|---|
+| 62.1 CI workflow | Pending | Add `.github/workflows/ci.yml` with jobs for backend (`mvn clean verify`), frontend (`npm ci && npm run check && npm test && npm run build`), agent (`pytest`, `ruff check .`, `mypy`, `evals/run.py`), and two-process E2E (`AgentEndToEndIntegrationTest -Dagent.e2e=true`) | Green workflow run on `master` / PR |
+
+### Tier 2 — Multi-Instance Readiness & Privacy Search
+
+#### Round 63 — Multi-Instance Readiness (Pending)
+
+Eliminates the explicit single-instance limitations documented in `docs/DEMO.md` using existing stack components (Redis / Redisson, MySQL 8, PostgreSQL 16).
+
+| Slice | Status | Scope | Verification Gate |
+|---|---|---|---|
+| 63.1 Cross-instance SSE via Redis Pub/Sub | Pending | Broadcast `NewMessageEvent` over Redis/Redisson Pub/Sub so an approval or message on instance A reaches a patient connected via SSE to instance B | Integration test verifying multi-node event fan-out + existing SSE ticket tests green |
+| 63.2 Multi-scheduler safe dispatch | Pending | Verify `AgentRunScheduler` against concurrent dispatcher instances on MySQL 8 using `FOR UPDATE SKIP LOCKED` (or equivalent DB-enforced lease claim) | Concurrent multi-dispatcher test proving zero duplicate claims or double dispatches |
+| 63.3 Real Postgres 16 `PostgresSaver` verification | Pending | Exercise `langgraph-checkpoint-postgres` (`open_checkpointer`) with real `postgres:16`, including crash/SIGKILL recovery and cross-process resume | Passing Python checkpoint recovery tests against live Postgres 16 |
+
+#### Round 64 — Searchable Encrypted PHI via HMAC Blind Index (Pending)
+
+Enables exact-match lookup over AES-256-GCM encrypted patient fields (e.g., phone / email) without decrypting tables in memory or sacrificing IND-CPA random-IV encryption.
+
+| Slice | Status | Scope | Verification Gate |
+|---|---|---|---|
+| 64.1 Blind-index key & schema migration | Pending | Add an independent HMAC-SHA256 blind-index key (enforced separate from `AES_KEY` and `JWT_SIGNING_KEY` by `ProdGuard`), Flyway migration for indexed hash columns, and deterministic backfill | `ProdGuardTest` key-separation assertions + Flyway migration test |
+| 64.2 Exact-match encrypted lookup | Pending | Wire normalized HMAC blind-index queries for exact patient lookup (`phone` / `email`) with `@Auditable` coverage and zero plaintext exposure in index columns | Integration tests verifying match, mismatch, and DB inspection showing hash-only index values |
+
+### Tier 3 — Evidence-Driven AI Retrieval & Local Trace Visualization
+
+#### Round 65 — Retrieval Benchmarks & Local Trace Visualization (Pending)
+
+| Slice | Status | Scope | Verification Gate |
+|---|---|---|---|
+| 65.1 Labeled retrieval comparison | Pending | Build a labeled retrieval evaluation set and benchmark BM25 vs real dense embeddings vs RRF hybrid on `Recall@5`; adopt dense/hybrid retrieval only if measured recall clears the candidate `>= 0.90` gate | Reproducible eval report JSON checked in under `medical-agent/evals/reports/` |
+| 65.2 Optional local OTLP trace viewer | Pending | Add an optional Compose profile with a local OTLP-compatible trace UI (e.g., Jaeger or self-hosted Langfuse) to render the Round 59.2 Java→Python `traceparent` spans without storing PHI | Verified canary-free trace screenshot/probe documented in `docs/DEMO.md` |
