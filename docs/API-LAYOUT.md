@@ -661,10 +661,14 @@ refused and publishes nothing; the patient's message stays in the queue as a hum
 `reason: REJECTED`.
 
 ### Review audit trail (Round 60.1)
-`GET /api/v1/agent/reviews/{runId}/events` (ADMIN, DOCTOR) returns the chronological
-`agent_review_event` trail (`id`, `runId`, `action`, `actorId`, `detail`, `createTime`) for that
-run: **200** with `[]` when no events exist yet; **404** when the run does not exist; **403** when
-the run's patient is outside the caller's scope or for a patient token.
+`GET /api/v1/agent/reviews/{runId}/events` (ADMIN, DOCTOR) returns the latest 200
+`agent_review_event` entries in chronological order (`id`, `runId`, `action`, `actorType`,
+`actorId`, `detail`, `createTime`) for that run: **200** with `[]` when no events exist yet;
+**404** when the run does not exist; **403** when the run's patient is outside the caller's scope
+or for a patient token. Read-only `GET /events` denials do not append rows to
+`agent_review_event` (only mutating `claim` / `approve` / `reject` authorization denials and
+`approve` / `reject` decision refusals are logged, carrying `actorType`: `STAFF`, `PATIENT`, or
+`UNKNOWN`).
 
 ### Agent appointment reads (Round 58.1)
 `GET /api/v1/internal/agent/runs/{runId}/appointments?limit=10` and

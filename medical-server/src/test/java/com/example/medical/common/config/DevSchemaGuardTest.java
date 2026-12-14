@@ -91,7 +91,8 @@ class DevSchemaGuardTest {
         probe.execute("CREATE TABLE agent_run_result (id BIGINT NOT NULL PRIMARY KEY)");
         probe.execute("CREATE TABLE agent_review_claim (id BIGINT NOT NULL PRIMARY KEY)");
         probe.execute("CREATE TABLE agent_review_decision (id BIGINT NOT NULL PRIMARY KEY, reason VARCHAR(500))");
-        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL PRIMARY KEY)");
+        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL PRIMARY KEY, "
+                + "run_id BIGINT NOT NULL)");
         probe.execute("CREATE TABLE message (id BIGINT NOT NULL AUTO_INCREMENT, sender_id BIGINT NOT NULL, "
                 + "sender_type VARCHAR(10) NOT NULL, receiver_id BIGINT NOT NULL, receiver_type VARCHAR(10) NOT NULL, "
                 + "content TEXT NOT NULL, is_read TINYINT DEFAULT 0, create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
@@ -131,7 +132,8 @@ class DevSchemaGuardTest {
         probe.execute("CREATE TABLE agent_review_claim (id BIGINT NOT NULL PRIMARY KEY)");
         probe.execute("CREATE TABLE agent_review_decision (id BIGINT NOT NULL PRIMARY KEY, "
                 + "reason VARCHAR(500))");
-        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL PRIMARY KEY)");
+        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL PRIMARY KEY, "
+                + "run_id BIGINT NOT NULL)");
         probe.execute("CREATE TABLE message (id BIGINT NOT NULL AUTO_INCREMENT, "
                 + "sender_id BIGINT NOT NULL, sender_type VARCHAR(10) NOT NULL, "
                 + "receiver_id BIGINT NOT NULL, receiver_type VARCHAR(10) NOT NULL, "
@@ -166,7 +168,8 @@ class DevSchemaGuardTest {
         probe.execute("CREATE TABLE agent_review_claim (id BIGINT NOT NULL PRIMARY KEY)");
         probe.execute("CREATE TABLE agent_review_decision (id BIGINT NOT NULL PRIMARY KEY, "
                 + "reason VARCHAR(500))");
-        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL PRIMARY KEY)");
+        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL PRIMARY KEY, "
+                + "run_id BIGINT NOT NULL)");
         probe.execute("CREATE TABLE message (id BIGINT NOT NULL AUTO_INCREMENT, "
                 + "sender_id BIGINT NOT NULL, sender_type VARCHAR(10) NOT NULL, "
                 + "receiver_id BIGINT NOT NULL, receiver_type VARCHAR(10) NOT NULL, "
@@ -204,7 +207,8 @@ class DevSchemaGuardTest {
         probe.execute("CREATE TABLE agent_run_result (id BIGINT NOT NULL PRIMARY KEY)");
         probe.execute("CREATE TABLE agent_review_claim (id BIGINT NOT NULL PRIMARY KEY)");
         probe.execute("CREATE TABLE agent_review_decision (id BIGINT NOT NULL PRIMARY KEY, reason VARCHAR(500))");
-        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL PRIMARY KEY)");
+        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL PRIMARY KEY, "
+                + "run_id BIGINT NOT NULL)");
         probe.execute("CREATE TABLE message (id BIGINT NOT NULL AUTO_INCREMENT, sender_id BIGINT NOT NULL, "
                 + "sender_type VARCHAR(10) NOT NULL, receiver_id BIGINT NOT NULL, receiver_type VARCHAR(10) NOT NULL, "
                 + "content TEXT NOT NULL, is_read TINYINT DEFAULT 0, client_message_id VARCHAR(100) DEFAULT NULL, "
@@ -264,6 +268,45 @@ class DevSchemaGuardTest {
                 () -> new DevSchemaGuard(jdbcTemplate, "jdbc:h2:file:/tmp/other-schema-db").run());
         assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM schema_version", Integer.class),
                 "a table found in another schema must not let the upgrade record a version");
+    }
+
+    @Test
+    void upgradesV14ReviewEventTableWithActorTypeAndIndex() throws Exception {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                "jdbc:h2:mem:v14-upgrade-" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1",
+                "sa", "");
+        JdbcTemplate probe = new JdbcTemplate(dataSource);
+        probe.execute("CREATE TABLE schema_version (id BIGINT NOT NULL AUTO_INCREMENT, "
+                + "version INT NOT NULL, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+                + "PRIMARY KEY (id))");
+        probe.execute("CREATE TABLE agent_review_event (id BIGINT NOT NULL AUTO_INCREMENT, "
+                + "run_id BIGINT NOT NULL, action VARCHAR(16) NOT NULL, actor_id BIGINT NOT NULL, "
+                + "detail TEXT, create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+                + "update_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+                + "is_deleted TINYINT NOT NULL DEFAULT 0, version INT NOT NULL DEFAULT 0, "
+                + "PRIMARY KEY (id))");
+        probe.update("INSERT INTO agent_review_event (id, run_id, action, actor_id, detail) "
+                + "VALUES (1, 10, 'APPROVED', 2, NULL)");
+        probe.update("INSERT INTO schema_version (version) VALUES (14)");
+
+        new DevSchemaGuard(probe, "jdbc:h2:mem:v14-upgrade").run();
+
+        assertEquals(DevSchemaGuard.SCHEMA_VERSION, probe.queryForObject(
+                "SELECT MAX(version) FROM schema_version", Integer.class));
+        assertEquals("STAFF", probe.queryForObject(
+                "SELECT actor_type FROM agent_review_event WHERE id = 1", String.class));
+        boolean indexPresent = false;
+        try (var conn = dataSource.getConnection();
+             var indexes = conn.getMetaData().getIndexInfo(
+                     conn.getCatalog(), conn.getSchema(), "AGENT_REVIEW_EVENT", false, false)) {
+            while (indexes.next()) {
+                String name = indexes.getString("INDEX_NAME");
+                if (name != null && name.toUpperCase().startsWith("IDX_AGENT_REVIEW_EVENT_RUN_ID")) {
+                    indexPresent = true;
+                }
+            }
+        }
+        assertTrue(indexPresent, "v15 upgrade must create idx_agent_review_event_run_id");
     }
 
     @Test

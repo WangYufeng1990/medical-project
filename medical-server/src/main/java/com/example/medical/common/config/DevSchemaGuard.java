@@ -48,7 +48,7 @@ import java.util.Locale;
 public class DevSchemaGuard implements CommandLineRunner {
 
     /** Baseline for the current sql/schema.sql. Bump on every schema change. */
-    public static final int SCHEMA_VERSION = 14;
+    public static final int SCHEMA_VERSION = 15;
 
     /**
      * The upgrades this build can apply to an older database, in order. A step names
@@ -94,7 +94,12 @@ public class DevSchemaGuard implements CommandLineRunner {
             new UpgradeStep(13, "agent_review_event", null, null, null, null),
             // v14: the tool review context; nullable, old rows stay NULL.
             new UpgradeStep(14, "agent_run_result", "tool_json",
-                    "ALTER TABLE agent_run_result ADD COLUMN tool_json TEXT", null, null));
+                    "ALTER TABLE agent_run_result ADD COLUMN tool_json TEXT", null, null),
+            // v15: review event actor namespace + (run_id, id) lookup index (Round 60.1 review).
+            new UpgradeStep(15, "agent_review_event", "actor_type",
+                    "ALTER TABLE agent_review_event ADD COLUMN actor_type VARCHAR(16) NOT NULL DEFAULT 'STAFF'",
+                    "idx_agent_review_event_run_id",
+                    "CREATE INDEX idx_agent_review_event_run_id ON agent_review_event (run_id, id)"));
 
     private final JdbcTemplate jdbcTemplate;
     private final String datasourceUrl;

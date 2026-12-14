@@ -196,7 +196,6 @@ class AgentReviewAuthorizationTest extends IntegrationTestSupport {
     void anAdminSeesAndClaimsThreadsItIsNotPartOf() throws Exception {
         Dispatched dispatched = dispatchedRun("My invoice looks wrong");
         result(dispatched, "BILLING");
-        String adminToken = login("admin", "admin123");
 
         mockMvc.perform(get("/api/v1/agent/reviews")
                         .header("Authorization", "Bearer " + adminToken))
@@ -276,7 +275,6 @@ class AgentReviewAuthorizationTest extends IntegrationTestSupport {
     void twoLegitimateReviewersRacingProduceExactlyOneWinner() throws Exception {
         Dispatched dispatched = dispatchedRun("My invoice looks wrong");
         result(dispatched, "BILLING");
-        String adminToken = login("admin", "admin123");
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         java.util.concurrent.CyclicBarrier barrier = new java.util.concurrent.CyclicBarrier(2);
         java.util.List<Integer> statuses;
@@ -468,9 +466,21 @@ class AgentReviewAuthorizationTest extends IntegrationTestSupport {
         mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
                         .header("Authorization", "Bearer " + patientToken))
                 .andExpect(status().isForbidden());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM agent_review_event WHERE run_id = ?",
+                Integer.class, dispatched.runId()));
 
         mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
                         .header("Authorization", "Bearer " + otherDoctorToken))
+                .andExpect(status().isForbidden());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM agent_review_event WHERE run_id = ?",
+                Integer.class, dispatched.runId()));
+
+        mockMvc.perform(post("/api/v1/agent/reviews/" + dispatched.runId() + "/approve")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .header("Authorization", "Bearer " + patientToken))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
@@ -478,12 +488,15 @@ class AgentReviewAuthorizationTest extends IntegrationTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.data[0].action").value("DENIED"))
+                .andExpect(jsonPath("$.data[0].actorType").value("PATIENT"))
+                .andExpect(jsonPath("$.data[0].actorId").value(100))
                 .andExpect(jsonPath("$.data[0].detail").value("AUTHORIZATION"));
 
         mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1));
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].actorType").value("PATIENT"));
     }
 
     private org.springframework.test.web.servlet.ResultActions postResult(

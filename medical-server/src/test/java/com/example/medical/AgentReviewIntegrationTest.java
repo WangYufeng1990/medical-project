@@ -589,15 +589,64 @@ class AgentReviewIntegrationTest extends IntegrationTestSupport {
                 .andExpect(jsonPath("$.data[0].id").exists())
                 .andExpect(jsonPath("$.data[0].runId").value(dispatched.runId()))
                 .andExpect(jsonPath("$.data[0].action").value("DENIED"))
+                .andExpect(jsonPath("$.data[0].actorType").value("STAFF"))
                 .andExpect(jsonPath("$.data[0].actorId").value(2))
                 .andExpect(jsonPath("$.data[0].detail").value("APPROVED_409"))
                 .andExpect(jsonPath("$.data[0].createTime").exists())
                 .andExpect(jsonPath("$.data[1].id").exists())
                 .andExpect(jsonPath("$.data[1].runId").value(dispatched.runId()))
                 .andExpect(jsonPath("$.data[1].action").value("APPROVED"))
+                .andExpect(jsonPath("$.data[1].actorType").value("STAFF"))
                 .andExpect(jsonPath("$.data[1].actorId").value(2))
                 .andExpect(jsonPath("$.data[1].detail").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.data[1].createTime").exists());
+
+        Dispatched rejectedRun = ready("Another billing question");
+        claim(rejectedRun.runId());
+        mockMvc.perform(post("/api/v1/agent/reviews/" + rejectedRun.runId() + "/reject")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "Outdated policy")))
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk());
+
+        // Events remain isolated per run.
+        mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+
+        mockMvc.perform(get("/api/v1/agent/reviews/" + rejectedRun.runId() + "/events")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].runId").value(rejectedRun.runId()))
+                .andExpect(jsonPath("$.data[0].action").value("REJECTED"))
+                .andExpect(jsonPath("$.data[0].actorType").value("STAFF"))
+                .andExpect(jsonPath("$.data[0].actorId").value(2))
+                .andExpect(jsonPath("$.data[0].detail").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void reviewEventsCapReturnedRowsAtMaxEvents() throws Exception {
+        Dispatched dispatched = ready("Cap test");
+        for (int i = 0; i < 205; i++) {
+            jdbc.update("INSERT INTO agent_review_event (run_id, action, actor_id, detail) "
+                            + "VALUES (?, 'DENIED', 2, 'APPROVED_409')",
+                    dispatched.runId());
+        }
+        claim(dispatched.runId());
+        mockMvc.perform(post("/api/v1/agent/reviews/" + dispatched.runId() + "/approve")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(200))
+                .andExpect(jsonPath("$.data[0].action").value("DENIED"))
+                .andExpect(jsonPath("$.data[199].action").value("APPROVED"));
     }
 
     @Test

@@ -12,6 +12,7 @@ public class ReviewEventVO {
     private Long id;
     private Long runId;
     private String action;
+    private String actorType;
     private Long actorId;
     private String detail;
     private LocalDateTime createTime;
@@ -21,6 +22,7 @@ public class ReviewEventVO {
         vo.setId(entity.getId());
         vo.setRunId(entity.getRunId());
         vo.setAction(entity.getAction());
+        vo.setActorType(entity.getActorType());
         vo.setActorId(entity.getActorId());
         vo.setDetail(entity.getDetail());
         vo.setCreateTime(entity.getCreateTime());

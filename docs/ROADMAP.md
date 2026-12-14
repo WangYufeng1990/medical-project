@@ -7619,7 +7619,7 @@ Estimated focused implementation total: **176–276 hours**. With Python refresh
 
 ---
 
-## Post-Round 59 Evolution Plan — Rounds 60–65 (Planned, 2026-12-13)
+## Post-Round 59 Evolution Plan — Rounds 60–65 (In progress: Round 60.1 done, 2026-12-14)
 
 **Goal:** close the remaining operational, frontend, database-migration, CI, and multi-instance gaps left open after Round 59.4 while keeping steady, verifiable, test-first engineering progress.
 
@@ -7638,7 +7638,7 @@ Closes the biggest visible gap in `docs/DEMO.md`: moving staff review actions fr
 
 | Slice | Status | Scope | Verification Gate |
 |---|---|---|---|
-| 60.1 Review trail read API | **Done** (2026-12-14) | Add read-only `GET /api/v1/agent/reviews/{runId}/events` returning DTOs from `agent_review_event` (`@PreAuthorize` ADMIN/DOCTOR, `Result<List<...>>`) | Backend integration test covering happy path, empty/unknown run 404, and PATIENT 403 |
+| 60.1 Review trail read API | **Done** (2026-12-14, review fixes verified) | Add read-only `GET /api/v1/agent/reviews/{runId}/events` returning DTOs from `agent_review_event` (`@PreAuthorize` ADMIN/DOCTOR, `Result<List<...>>`) | Backend integration test covering happy path, empty/unknown run 404, and PATIENT 403 |
 | 60.2 Frontend review API & state helpers | Pending | Add `medical-web/src/api/agentReview.ts` (built on `request.ts`), TypeScript contracts, and pure queue/selection/conflict state helpers | Vitest unit tests + `npm run check` clean |
 | 60.3 Staff `/agent-reviews` portal view | Pending | Add `/agent-reviews` route in `StaffLayout`: risk/intent badges, `human-only` no-draft states, policy citations, stale-response guard, `claim` / `approve` (with editable `finalText`) / `reject` modal, and 409 stale-draft error handling | `npm run check && npm test && npm run build` + live probe of claim/approve/reject/409 |
 | 60.4 Demo & API doc sync | Pending | Update `docs/DEMO.md` (replace `curl`-only review steps with UI walkthrough while keeping API calls) and `docs/API-LAYOUT.md` | Doc review against implemented endpoints and routes |
@@ -7649,6 +7649,13 @@ Closes the biggest visible gap in `docs/DEMO.md`: moving staff review actions fr
 - **Files changed:** `ReviewEventVO.java` (new), `AgentReviewEventService.java`, `AgentReviewService.java`, `AgentReviewController.java`, `AgentReviewIntegrationTest.java`, `AgentReviewAuthorizationTest.java`, `docs/API-LAYOUT.md`, `docs/ROADMAP.md`.
 - **Red state (observed before implementation):** `mvn -Dtest=AgentReviewIntegrationTest,AgentReviewAuthorizationTest test` ran 36 tests with 2 failures (`AgentReviewIntegrationTest.reviewEventsReturnChronologicalTrailForRun` expected 200 but got 404; `AgentReviewAuthorizationTest.reviewEventsEnforceRoleAndDoctorPatientScope` expected 403 for patient token but got 404).
 - **Verification (run after final code edit):** `mvn -Dtest=AgentReviewIntegrationTest,AgentReviewAuthorizationTest test` → 36 passed, 0 failed; `mvn clean verify` → 426 run, 0 failed, 0 errors, 2 skipped (the gated E2E tests without `-Dagent.e2e=true`), including `LayeringGuardTest` and `maven-enforcer-plugin`.
+- **Round 60.1 review fixes (2026-12-14):**
+  - Scoped `AgentReviewAuthorizationAdvice` to mutating review paths (`/(claim|approve|reject)$`) so read-only `GET /{runId}/events` denials never write to `agent_review_event`.
+  - Added `actor_type` (`STAFF` / `PATIENT`) across `agent_review_event`, `AgentReviewEvent`, `ReviewEventVO`, `AgentReviewEventService`, and `AgentReviewAuthorizationAdvice` so patient denials cannot collide with `sys_user.id` in the UI.
+  - Added `idx_agent_review_event_run_id (run_id, id)` in `schema.sql`, bumped `DevSchemaGuard.SCHEMA_VERSION` from `14` to `15` with an upgrade step (column + index), and capped `AgentReviewEventService.listByRun` at the latest `200` rows in chronological order (`findByRunIdOrderByIdDesc` + `Collections.reverse`, avoiding self-invocation in `recordRefusal`).
+  - Strengthened tests (`AgentReviewIntegrationTest` multi-run isolation, `REJECTED` event, 200-row cap; `AgentReviewAuthorizationTest` read-only GET 403 non-write + `actorType` + removed shadowed `adminToken` locals; `DevSchemaGuardTest` v14→v15 upgrade test).
+  - **Red state (observed before fixes):** `mvn -Dtest=AgentReviewAuthorizationTest,AgentReviewIntegrationTest,DevSchemaGuardTest test` → 49 run, 3 failures (`reviewEventsEnforceRoleAndDoctorPatientScope` count expected 0 got 1; `reviewEventsCapReturnedRowsAtMaxEvents` expected 200 got 205; missing `$.data[0].actorType`), 1 error (`BadSqlGrammar` on `actor_type` before v15 upgrade).
+  - **Verification (run after final code edit):** targeted suite (`AgentReviewAuthorizationTest`, `AgentReviewIntegrationTest`, `DevSchemaGuardTest`, `SchemaUpgradeIntegrationTest`, `ReviewConcurrencyIntegrationTest`) → 63 passed, 0 failed; `mvn clean verify` → 428 run, 0 failed, 0 errors, 2 skipped.
 
 #### Round 61 — Flyway Migrations & Full-Stack MySQL 8 Verification (Pending)
 

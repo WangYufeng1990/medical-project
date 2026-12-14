@@ -28,6 +28,9 @@ public class AgentReviewEvent extends BaseEntity {
     @Column(name = "action", length = 16)
     private String action;
 
+    @Column(name = "actor_type", length = 16)
+    private String actorType;
+
     @Column(name = "actor_id")
     private Long actorId;
 

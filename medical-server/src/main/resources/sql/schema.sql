@@ -408,13 +408,15 @@ CREATE TABLE IF NOT EXISTS agent_review_event (
     id BIGINT NOT NULL AUTO_INCREMENT,
     run_id BIGINT NOT NULL,
     action VARCHAR(16) NOT NULL,
+    actor_type VARCHAR(16) NOT NULL DEFAULT 'STAFF',
     actor_id BIGINT NOT NULL,
     detail TEXT,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     is_deleted TINYINT NOT NULL DEFAULT 0,
     version INT NOT NULL DEFAULT 0,
-    PRIMARY KEY (id)
+    PRIMARY KEY (id),
+    INDEX idx_agent_review_event_run_id (run_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (

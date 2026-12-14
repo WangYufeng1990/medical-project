@@ -3,10 +3,13 @@ package com.example.medical.module.chat.service;
 import com.example.medical.module.chat.entity.AgentReviewEvent;
 import com.example.medical.module.chat.repository.AgentReviewEventRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** Writes and reads review events; a refused action must survive the transaction that refused it. */
@@ -14,11 +17,16 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AgentReviewEventService {
 
+    static final int MAX_EVENTS = 200;
+
     private final AgentReviewEventRepository events;
 
     @Transactional(readOnly = true)
     public List<AgentReviewEvent> listByRun(Long runId) {
-        return events.findByRunIdOrderByIdAsc(runId);
+        List<AgentReviewEvent> latest = new ArrayList<>(
+                events.findByRunIdOrderByIdDesc(runId, PageRequest.of(0, MAX_EVENTS)));
+        Collections.reverse(latest);
+        return latest;
     }
 
     /**
@@ -27,7 +35,7 @@ public class AgentReviewEventService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordDecision(Long runId, String action, Long actorId) {
-        save(runId, action, actorId, null);
+        save(runId, action, ChatService.STAFF, actorId, null);
     }
 
     /**
@@ -37,13 +45,20 @@ public class AgentReviewEventService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordRefusal(Long runId, String action, Long actorId, String classification) {
-        save(runId, action, actorId, classification);
+        save(runId, action, ChatService.STAFF, actorId, classification);
     }
 
-    private void save(Long runId, String action, Long actorId, String detail) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordRefusal(Long runId, String action, String actorType, Long actorId,
+                              String classification) {
+        save(runId, action, actorType, actorId, classification);
+    }
+
+    private void save(Long runId, String action, String actorType, Long actorId, String detail) {
         AgentReviewEvent event = new AgentReviewEvent();
         event.setRunId(runId);
         event.setAction(action);
+        event.setActorType(actorType);
         event.setActorId(actorId);
         event.setDetail(detail);
         events.save(event);
