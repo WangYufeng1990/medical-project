@@ -5,6 +5,7 @@ import com.example.medical.common.security.DoctorPatientScope;
 import com.example.medical.module.chat.dto.agent.ApproveReviewRequest;
 import com.example.medical.module.chat.dto.agent.RejectReviewRequest;
 import com.example.medical.module.chat.dto.agent.ReviewDecisionVO;
+import com.example.medical.module.chat.dto.agent.ReviewEventVO;
 import com.example.medical.module.chat.dto.agent.ReviewItemVO;
 import com.example.medical.common.exception.BusinessException;
 import com.example.medical.module.chat.service.AgentReviewEventService;
@@ -60,6 +61,11 @@ public class AgentReviewController {
             eventLog.recordRefusal(runId, "FAILED", user.getUserId(), action + "_SYSTEM_ERROR");
             throw failure;
         }
+    }
+
+    @GetMapping("/{runId}/events")
+    public Result<List<ReviewEventVO>> events(@PathVariable Long runId) {
+        return Result.ok(reviews.events(runId));
     }
 
     @PostMapping("/{runId}/claim")

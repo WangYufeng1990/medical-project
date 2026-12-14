@@ -101,6 +101,7 @@ class AgentReviewIntegrationTest extends IntegrationTestSupport {
     @BeforeEach
     void reset() {
         CAPABILITIES.clear();
+        jdbc.update("DELETE FROM agent_review_event");
         jdbc.update("DELETE FROM agent_review_decision");
         jdbc.update("DELETE FROM agent_review_claim");
         jdbc.update("DELETE FROM agent_run_result");
@@ -556,6 +557,54 @@ class AgentReviewIntegrationTest extends IntegrationTestSupport {
         assertEquals(0, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM agent_run_result WHERE run_id = ?", Integer.class,
                 dispatched.runId()));
+    }
+
+    @Test
+    void reviewEventsReturnChronologicalTrailForRun() throws Exception {
+        Dispatched dispatched = ready("My invoice looks wrong");
+
+        mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        // Attempt approval before claiming: AgentReviewController records DENIED / APPROVED_409.
+        mockMvc.perform(post("/api/v1/agent/reviews/" + dispatched.runId() + "/approve")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isConflict());
+
+        claim(dispatched.runId());
+        mockMvc.perform(post("/api/v1/agent/reviews/" + dispatched.runId() + "/approve")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].id").exists())
+                .andExpect(jsonPath("$.data[0].runId").value(dispatched.runId()))
+                .andExpect(jsonPath("$.data[0].action").value("DENIED"))
+                .andExpect(jsonPath("$.data[0].actorId").value(2))
+                .andExpect(jsonPath("$.data[0].detail").value("APPROVED_409"))
+                .andExpect(jsonPath("$.data[0].createTime").exists())
+                .andExpect(jsonPath("$.data[1].id").exists())
+                .andExpect(jsonPath("$.data[1].runId").value(dispatched.runId()))
+                .andExpect(jsonPath("$.data[1].action").value("APPROVED"))
+                .andExpect(jsonPath("$.data[1].actorId").value(2))
+                .andExpect(jsonPath("$.data[1].detail").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data[1].createTime").exists());
+    }
+
+    @Test
+    void reviewEventsReturnNotFoundForUnknownRun() throws Exception {
+        mockMvc.perform(get("/api/v1/agent/reviews/999999/events")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isNotFound());
     }
 
     private java.util.Map<String, Object> toolBody(Dispatched dispatched,

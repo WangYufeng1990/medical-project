@@ -660,6 +660,12 @@ concurrent approval); **403** outside the caller's scope or for a patient token.
 refused and publishes nothing; the patient's message stays in the queue as a human-only item with
 `reason: REJECTED`.
 
+### Review audit trail (Round 60.1)
+`GET /api/v1/agent/reviews/{runId}/events` (ADMIN, DOCTOR) returns the chronological
+`agent_review_event` trail (`id`, `runId`, `action`, `actorId`, `detail`, `createTime`) for that
+run: **200** with `[]` when no events exist yet; **404** when the run does not exist; **403** when
+the run's patient is outside the caller's scope or for a patient token.
+
 ### Agent appointment reads (Round 58.1)
 `GET /api/v1/internal/agent/runs/{runId}/appointments?limit=10` and
 `GET /api/v1/internal/agent/runs/{runId}/appointments/{appointmentId}` (service token + capability).

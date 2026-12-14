@@ -95,6 +95,7 @@ class AgentReviewAuthorizationTest extends IntegrationTestSupport {
     private String patientToken;
     private String doctorToken;
     private String otherDoctorToken;
+    private String adminToken;
 
     @BeforeAll
     void authenticate() throws Exception {
@@ -102,6 +103,7 @@ class AgentReviewAuthorizationTest extends IntegrationTestSupport {
         doctorToken = login("doctor1", "doctor123");
         seedOtherDoctor();
         otherDoctorToken = login("doctor2", "doctor123");
+        adminToken = login("admin", "admin123");
     }
 
     @AfterAll
@@ -113,6 +115,7 @@ class AgentReviewAuthorizationTest extends IntegrationTestSupport {
     void reset() {
         stubStatus = 202;
         CAPABILITIES.clear();
+        jdbc.update("DELETE FROM agent_review_event");
         jdbc.update("DELETE FROM agent_review_claim");
         jdbc.update("DELETE FROM message");
         jdbc.update("DELETE FROM chat_conversation");
@@ -455,6 +458,32 @@ class AgentReviewAuthorizationTest extends IntegrationTestSupport {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM agent_run_result WHERE run_id = ?", Integer.class,
                 dispatched.runId()));
+    }
+
+    @Test
+    void reviewEventsEnforceRoleAndDoctorPatientScope() throws Exception {
+        Dispatched dispatched = dispatchedRun("My invoice looks wrong");
+        result(dispatched, "BILLING");
+
+        mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
+                        .header("Authorization", "Bearer " + patientToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
+                        .header("Authorization", "Bearer " + otherDoctorToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
+                        .header("Authorization", "Bearer " + doctorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].action").value("DENIED"))
+                .andExpect(jsonPath("$.data[0].detail").value("AUTHORIZATION"));
+
+        mockMvc.perform(get("/api/v1/agent/reviews/" + dispatched.runId() + "/events")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
     }
 
     private org.springframework.test.web.servlet.ResultActions postResult(

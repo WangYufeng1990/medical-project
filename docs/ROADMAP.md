@@ -7632,16 +7632,23 @@ Estimated focused implementation total: **176–276 hours**. With Python refresh
 
 ### Tier 1 — High-ROI Product & Engineering Completeness
 
-#### Round 60 — Staff AI Review Queue UI & Review Trail API (Pending)
+#### Round 60 — Staff AI Review Queue UI & Review Trail API (In progress: 60.1 done)
 
 Closes the biggest visible gap in `docs/DEMO.md`: moving staff review actions from `curl`-only endpoints into `medical-web/` and exposing the review audit trail over REST.
 
 | Slice | Status | Scope | Verification Gate |
 |---|---|---|---|
-| 60.1 Review trail read API | Pending | Add read-only `GET /api/v1/agent/reviews/{runId}/events` returning DTOs from `agent_review_event` (`@PreAuthorize` ADMIN/DOCTOR, `Result<List<...>>`) | Backend integration test covering happy path, empty/unknown run 404, and PATIENT 403 |
+| 60.1 Review trail read API | **Done** (2026-12-14) | Add read-only `GET /api/v1/agent/reviews/{runId}/events` returning DTOs from `agent_review_event` (`@PreAuthorize` ADMIN/DOCTOR, `Result<List<...>>`) | Backend integration test covering happy path, empty/unknown run 404, and PATIENT 403 |
 | 60.2 Frontend review API & state helpers | Pending | Add `medical-web/src/api/agentReview.ts` (built on `request.ts`), TypeScript contracts, and pure queue/selection/conflict state helpers | Vitest unit tests + `npm run check` clean |
 | 60.3 Staff `/agent-reviews` portal view | Pending | Add `/agent-reviews` route in `StaffLayout`: risk/intent badges, `human-only` no-draft states, policy citations, stale-response guard, `claim` / `approve` (with editable `finalText`) / `reject` modal, and 409 stale-draft error handling | `npm run check && npm test && npm run build` + live probe of claim/approve/reject/409 |
 | 60.4 Demo & API doc sync | Pending | Update `docs/DEMO.md` (replace `curl`-only review steps with UI walkthrough while keeping API calls) and `docs/API-LAYOUT.md` | Doc review against implemented endpoints and routes |
+
+##### Round 60.1 — Review trail read API (2026-12-14)
+
+- **Summary:** Added `GET /api/v1/agent/reviews/{runId}/events` to expose the chronological `agent_review_event` audit trail via `ReviewEventVO` (`id`, `runId`, `action`, `actorId`, `detail`, `createTime`), enforcing class-level `ADMIN`/`DOCTOR` role checks, `DoctorPatientScope` ownership on the run's patient, and `404` for unknown runs.
+- **Files changed:** `ReviewEventVO.java` (new), `AgentReviewEventService.java`, `AgentReviewService.java`, `AgentReviewController.java`, `AgentReviewIntegrationTest.java`, `AgentReviewAuthorizationTest.java`, `docs/API-LAYOUT.md`, `docs/ROADMAP.md`.
+- **Red state (observed before implementation):** `mvn -Dtest=AgentReviewIntegrationTest,AgentReviewAuthorizationTest test` ran 36 tests with 2 failures (`AgentReviewIntegrationTest.reviewEventsReturnChronologicalTrailForRun` expected 200 but got 404; `AgentReviewAuthorizationTest.reviewEventsEnforceRoleAndDoctorPatientScope` expected 403 for patient token but got 404).
+- **Verification (run after final code edit):** `mvn -Dtest=AgentReviewIntegrationTest,AgentReviewAuthorizationTest test` → 36 passed, 0 failed; `mvn clean verify` → 426 run, 0 failed, 0 errors, 2 skipped (the gated E2E tests without `-Dagent.e2e=true`), including `LayeringGuardTest` and `maven-enforcer-plugin`.
 
 #### Round 61 — Flyway Migrations & Full-Stack MySQL 8 Verification (Pending)
 

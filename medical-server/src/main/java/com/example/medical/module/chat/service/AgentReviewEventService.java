@@ -7,12 +7,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Writes review events; a refused action must survive the transaction that refused it. */
+import java.util.List;
+
+/** Writes and reads review events; a refused action must survive the transaction that refused it. */
 @Service
 @RequiredArgsConstructor
 public class AgentReviewEventService {
 
     private final AgentReviewEventRepository events;
+
+    @Transactional(readOnly = true)
+    public List<AgentReviewEvent> listByRun(Long runId) {
+        return events.findByRunIdOrderByIdAsc(runId);
+    }
 
     /**
      * A successful decision's event is part of that decision: if the decision rolls back, the event

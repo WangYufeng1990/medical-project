@@ -4,6 +4,7 @@ import com.example.medical.common.enums.ResultCode;
 import com.example.medical.common.exception.BusinessException;
 import com.example.medical.common.security.DoctorPatientScope;
 import com.example.medical.module.chat.dto.agent.AgentRunResultRequest;
+import com.example.medical.module.chat.dto.agent.ReviewEventVO;
 import com.example.medical.module.chat.dto.agent.ReviewItemVO;
 import com.example.medical.module.chat.entity.AgentReviewClaim;
 import com.example.medical.module.chat.entity.AgentRun;
@@ -124,6 +125,16 @@ public class AgentReviewService {
             if (item != null) items.add(item);
         }
         return items;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReviewEventVO> events(Long runId) {
+        AgentRun run = runs.findById(runId)
+                .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "run not found"));
+        scope.requireAccess(run.getPatientId());
+        return eventLog.listByRun(runId).stream()
+                .map(ReviewEventVO::fromEntity)
+                .toList();
     }
 
     /**
