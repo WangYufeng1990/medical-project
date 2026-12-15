@@ -61,19 +61,38 @@ function filenameFromDisposition(disposition: unknown): string | null {
   }
 }
 
+/** Error raised when an API request fails with an HTTP status or backend Result code. */
+export class ApiError extends Error {
+  readonly status?: number
+  readonly code?: number
+
+  constructor(message: string, status?: number, code?: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
 // A failed download wraps the backend's JSON error body in a Blob, so
-// data.message is undefined — decode it to recover the real message (e.g. 429).
-async function serverErrorMessage(data: unknown): Promise<string | undefined> {
+// data.message is undefined — decode it to recover the real message and code.
+async function parseServerError(data: unknown): Promise<{ message?: string; code?: number }> {
   if (typeof Blob !== 'undefined' && data instanceof Blob) {
     try {
       const parsed = JSON.parse(await data.text())
-      return typeof parsed?.message === 'string' ? parsed.message : undefined
+      return {
+        message: typeof parsed?.message === 'string' ? parsed.message : undefined,
+        code: typeof parsed?.code === 'number' ? parsed.code : undefined,
+      }
     } catch {
-      return undefined
+      return {}
     }
   }
-  const message = (data as { message?: unknown } | undefined)?.message
-  return typeof message === 'string' ? message : undefined
+  const body = data as { message?: unknown; code?: unknown } | undefined
+  return {
+    message: typeof body?.message === 'string' ? body.message : undefined,
+    code: typeof body?.code === 'number' ? body.code : undefined,
+  }
 }
 
 /** Never poll the refresh endpoint faster than this, however stale the token looks. */
@@ -134,7 +153,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         } as BlobDownload)
       }
       const result = res.data as Result<unknown>
-      return asAxiosResponse(result.code === 200 ? result.data : Promise.reject(new Error(result.message)))
+      return asAxiosResponse(
+        result.code === 200 ? result.data : Promise.reject(new ApiError(result.message, res.status, result.code)),
+      )
     },
     async (err: AxiosError<{ message?: string }>) => {
       const originalRequest = err.config
@@ -173,12 +194,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
       // Server message first — it is more specific than the generic 429 text
       // below (e.g. "Export rate limit exceeded. Max 5 exports per hour.").
-      const serverMessage = await serverErrorMessage(err.response?.data)
-      if (serverMessage) return Promise.reject(new Error(serverMessage))
+      const serverError = await parseServerError(err.response?.data)
+      if (serverError.message) {
+        return Promise.reject(new ApiError(serverError.message, err.response?.status, serverError.code))
+      }
       if (err.response?.status === 429) {
         const retryAfter = err.response.headers['retry-after']
         const msg = retryAfter ? `Rate limited. Try again in ${retryAfter}s.` : 'Too many requests. Please wait.'
-        return Promise.reject(new Error(msg))
+        return Promise.reject(new ApiError(msg, 429, 429))
       }
       return Promise.reject(err)
     }

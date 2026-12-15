@@ -7619,7 +7619,7 @@ Estimated focused implementation total: **176–276 hours**. With Python refresh
 
 ---
 
-## Post-Round 59 Evolution Plan — Rounds 60–65 (In progress: Round 60.1 done, 2026-12-14)
+## Post-Round 59 Evolution Plan — Rounds 60–65 (In progress: Round 60.1–60.2 done, 2026-12-15)
 
 **Goal:** close the remaining operational, frontend, database-migration, CI, and multi-instance gaps left open after Round 59.4 while keeping steady, verifiable, test-first engineering progress.
 
@@ -7632,14 +7632,14 @@ Estimated focused implementation total: **176–276 hours**. With Python refresh
 
 ### Tier 1 — High-ROI Product & Engineering Completeness
 
-#### Round 60 — Staff AI Review Queue UI & Review Trail API (In progress: 60.1 done)
+#### Round 60 — Staff AI Review Queue UI & Review Trail API (In progress: 60.1–60.2 done)
 
 Closes the biggest visible gap in `docs/DEMO.md`: moving staff review actions from `curl`-only endpoints into `medical-web/` and exposing the review audit trail over REST.
 
 | Slice | Status | Scope | Verification Gate |
 |---|---|---|---|
 | 60.1 Review trail read API | **Done** (2026-12-14, review fixes verified) | Add read-only `GET /api/v1/agent/reviews/{runId}/events` returning DTOs from `agent_review_event` (`@PreAuthorize` ADMIN/DOCTOR, `Result<List<...>>`) | Backend integration test covering happy path, empty/unknown run 404, and PATIENT 403 |
-| 60.2 Frontend review API & state helpers | Pending | Add `medical-web/src/api/agentReview.ts` (built on `request.ts`), TypeScript contracts, and pure queue/selection/conflict state helpers | Vitest unit tests + `npm run check` clean |
+| 60.2 Frontend review API & state helpers | **Done** (2026-12-15, review fixes verified) | Add `medical-web/src/api/agentReview.ts` (built on `request.ts`), TypeScript contracts, and pure queue/selection/conflict state helpers | Vitest unit tests + `npm run check` clean |
 | 60.3 Staff `/agent-reviews` portal view | Pending | Add `/agent-reviews` route in `StaffLayout`: risk/intent badges, `human-only` no-draft states, policy citations, stale-response guard, `claim` / `approve` (with editable `finalText`) / `reject` modal, and 409 stale-draft error handling | `npm run check && npm test && npm run build` + live probe of claim/approve/reject/409 |
 | 60.4 Demo & API doc sync | Pending | Update `docs/DEMO.md` (replace `curl`-only review steps with UI walkthrough while keeping API calls) and `docs/API-LAYOUT.md` | Doc review against implemented endpoints and routes |
 
@@ -7656,6 +7656,19 @@ Closes the biggest visible gap in `docs/DEMO.md`: moving staff review actions fr
   - Strengthened tests (`AgentReviewIntegrationTest` multi-run isolation, `REJECTED` event, 200-row cap; `AgentReviewAuthorizationTest` read-only GET 403 non-write + `actorType` + removed shadowed `adminToken` locals; `DevSchemaGuardTest` v14→v15 upgrade test).
   - **Red state (observed before fixes):** `mvn -Dtest=AgentReviewAuthorizationTest,AgentReviewIntegrationTest,DevSchemaGuardTest test` → 49 run, 3 failures (`reviewEventsEnforceRoleAndDoctorPatientScope` count expected 0 got 1; `reviewEventsCapReturnedRowsAtMaxEvents` expected 200 got 205; missing `$.data[0].actorType`), 1 error (`BadSqlGrammar` on `actor_type` before v15 upgrade).
   - **Verification (run after final code edit):** targeted suite (`AgentReviewAuthorizationTest`, `AgentReviewIntegrationTest`, `DevSchemaGuardTest`, `SchemaUpgradeIntegrationTest`, `ReviewConcurrencyIntegrationTest`) → 63 passed, 0 failed; `mvn clean verify` → 428 run, 0 failed, 0 errors, 2 skipped.
+
+##### Round 60.2 — Frontend review API & state helpers (2026-12-15)
+
+- **Summary:** Added TypeScript review DTOs (`ReviewItemVO`, `ReviewDecisionVO`, `ReviewEventVO`, and related enums/payloads), `ApiError` status/code preservation in `createClient.ts` (re-exported by `request.ts`), the `agentReview.ts` staff API wrapper (`getReviewQueue`, `getReviewEvents`, `claimReview`, `approveReview`, `rejectReview`), and pure queue/selection/draft/optimistic-update/stale-response/409-conflict helpers in `agentReviewState.ts`.
+- **Files changed:** `medical-web/src/api/createClient.ts`, `medical-web/src/api/request.ts`, `medical-web/src/types/entities.ts`, `medical-web/src/api/agentReview.ts` (new), `medical-web/src/api/agentReview.test.ts` (new), `medical-web/src/utils/agentReviewState.ts` (new), `medical-web/src/utils/agentReviewState.test.ts` (new), `docs/ROADMAP.md`.
+- **Red state (observed before implementation):** `cd medical-web && npm test` ran 4 test files with 2 failed suites (`src/api/agentReview.test.ts`: `Cannot find module './agentReview'`; `src/utils/agentReviewState.test.ts`: `Cannot find module './agentReviewState'`) while the 2 existing suites (`16` tests) passed.
+- **Verification (run after final code edit):** `cd medical-web && npm run check` → exit 0 (`eslint` 0 errors / 4 pre-existing warnings, `tsc --noEmit` clean); `cd medical-web && npm test` → **4 test files, 44 passed** (`safetyNotice.test.ts` 3, `chatState.test.ts` 13, `agentReview.test.ts` 9, `agentReviewState.test.ts` 19); `cd medical-web && npm run build` → exit 0 (`220 modules transformed`).
+- **Round 60.2 review fixes (2026-12-15):**
+  - Updated `applyRejectedRun` to clear `intent: null`, `risk: null`, and `requiresClinician: false` alongside `state: 'REJECTED'`, `draft: null`, `reason: 'REJECTED'`, `citations: []`, `validation: null`, and `tool: null` so optimistic rejection matches `AgentReviewService.itemFor()`.
+  - Added `buildRejectPayload(reason)` returning `{ reason: reason.trim() }` so the wire payload matches `validateRejectReason` and `@Size(max = 500)`.
+  - Normalized `buildApprovePayload` and `validateApproveText` through `stripStaffNotice` first, rejecting notice-only drafts and avoiding spurious `edited = true` on unedited drafts still carrying `STAFF_DRAFT_NOTICE`.
+  - **Red state (observed before fixes):** `cd medical-web && npm test` ran 44 tests with 4 failures in `agentReviewState.test.ts` (`buildApprovePayload(draft, draft)` returned `{ finalText }` instead of `{}`, `validateApproveText` returned `null` for notice-only input, `buildRejectPayload` was missing, and `applyRejectedRun` kept `intent`/`risk`/`requiresClinician`).
+  - **Verification (run after final code edit):** `cd medical-web && npm run check` → exit 0 (`eslint` 0 errors / 4 pre-existing warnings, `tsc --noEmit` clean); `cd medical-web && npm test` → **4 test files, 44 passed**; `cd medical-web && npm run build` → exit 0 (`220 modules transformed`); `git diff --check` → clean.
 
 #### Round 61 — Flyway Migrations & Full-Stack MySQL 8 Verification (Pending)
 

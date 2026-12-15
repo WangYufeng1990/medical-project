@@ -926,3 +926,110 @@ export interface PatientLoginResponse {
   name: string
   username: string
 }
+
+// ── AI Agent Review (Round 60.2) ───────────────────────────────────────────
+export type AgentRunState =
+  | 'PENDING'
+  | 'RUNNING'
+  | 'WAITING_REVIEW'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'SUPERSEDED'
+  | 'PUBLISHED'
+  | 'REJECTED'
+
+export type AgentIntent =
+  | 'APPOINTMENT'
+  | 'PRESCRIPTION_REFILL'
+  | 'BILLING'
+  | 'LAB_RESULTS'
+  | 'CLINICAL_QUESTION'
+  | 'ADMINISTRATIVE_REQUEST'
+  | 'OTHER'
+
+export type AgentRisk = 'ROUTINE' | 'URGENT' | 'EMERGENCY'
+
+export type HumanOnlyReason = 'NO_RUN' | 'REJECTED' | 'RUN_FAILED' | 'RUN_PENDING' | 'NO_RESULT'
+
+export type ReviewEventAction = 'APPROVED' | 'REJECTED' | 'DENIED' | 'FAILED'
+
+export type ReviewEventActorType = 'STAFF' | 'PATIENT' | 'UNKNOWN'
+
+export interface ReviewCitationVO {
+  chunkId: string
+  documentId: string
+  documentVersion: number
+  title: string
+  headingPath: string[]
+  contentHash: string
+}
+
+export interface ReviewValidationVO {
+  ok: boolean
+  kind: string
+  reasons: string[]
+  rejectedReasons: string[]
+}
+
+export interface ReviewToolFactVO {
+  appointmentId: number
+  status: number
+  startTime: string
+  timezone: string
+  durationMinutes?: number | null
+  providerName?: string | null
+  department?: string | null
+}
+
+export interface ReviewToolVO {
+  name: string
+  status: 'ok' | 'needs_human' | string
+  reason: string | null
+  facts: ReviewToolFactVO[]
+}
+
+export interface ReviewItemVO {
+  messageId: number
+  patientId: number
+  runId: number | null
+  state: AgentRunState | null
+  intent: AgentIntent | null
+  risk: AgentRisk | null
+  requiresClinician: boolean
+  draft: string | null
+  citations: ReviewCitationVO[]
+  validation: ReviewValidationVO | null
+  claimedBy: number | null
+  claimedByMe: boolean
+  reason: HumanOnlyReason | string | null
+  tool: ReviewToolVO | null
+}
+
+export interface ReviewDecisionVO {
+  runId: number
+  decision: 'APPROVED' | 'REJECTED'
+  actorId: number
+  publishedMessageId: number | null
+  finalText: string | null
+  edited: boolean
+  noticeAppended: boolean
+}
+
+export interface ReviewEventVO {
+  id: number
+  runId: number
+  action: ReviewEventAction | string
+  actorType: ReviewEventActorType | string
+  actorId: number | null
+  detail: string | null
+  createTime: string
+}
+
+export interface ApproveReviewPayload {
+  finalText?: string
+}
+
+export interface RejectReviewPayload {
+  reason: string
+}
